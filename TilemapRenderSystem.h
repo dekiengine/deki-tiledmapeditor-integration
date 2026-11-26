@@ -378,6 +378,12 @@ private:
         uint8_t clear[4] = {};
         Deki::Buffer<uint8_t> pixels;
         int32_t BytesPerPixel() const;
+        // Screen pixels to a pixel of `pixels`: the map's scale when the map
+        // is drawn larger and its pixels fall on that grid (the copy then
+        // holds each map pixel once, and is scaled up as it is copied out),
+        // 1 otherwise. Every rect here is in screen pixels all the same; with
+        // a scale, `valid` and `band` keep to its grid.
+        int32_t scale = 1;
         Deki::Rect valid{};
         // The band being drawn next to `valid`, a piece a frame (where the
         // copy wraps), and how many of its pieces are drawn: `valid` takes it

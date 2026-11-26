@@ -2144,6 +2144,33 @@ bool WholeInt(double v, int32_t& out)
     return true;
 }
 
+// `r` grown out to the grid of `step` pixels.
+Deki::Rect OnGrid(const Deki::Rect& r, int32_t step)
+{
+    if (step <= 1)
+    {
+        return r;
+    }
+    return Deki::Rect{ FloorDivInt(r.left, step) * step, FloorDivInt(r.top, step) * step,
+                       -FloorDivInt(-r.right, step) * step, -FloorDivInt(-r.bottom, step) * step };
+}
+
+// Whether a copy drawn through `c` can hold each map pixel once: the map's
+// `scale` screen pixels to one of its pixels, its pixels' edges on that grid,
+// and the camera's centre on it too, so the copy's camera, made smaller by
+// the scale, still lands every pixel on whole ones.
+bool CanHoldMapPixels(const DekiRendering::FrameCamera& c, int32_t scale, int32_t width, int32_t height)
+{
+    if (scale <= 1 || width % scale != 0 || height % scale != 0)
+    {
+        return false;
+    }
+    int32_t across = 0, down = 0, halfW = 0, halfH = 0;
+    return WholeInt(OffsetAcross(c), across) && WholeInt(OffsetDown(c), down) && WholeInt(c.halfW, halfW) &&
+           WholeInt(c.halfH, halfH) && across % scale == 0 && down % scale == 0 && halfW % scale == 0 &&
+           halfH % scale == 0;
+}
+
 bool Inside(const Deki::Rect& inner, const Deki::Rect& outer)
 {
     return inner.left >= outer.left && inner.top >= outer.top && inner.right <= outer.right &&
@@ -2347,7 +2374,8 @@ bool TilemapRenderPass::CopyPart(ViewCopy& copy, DekiRendering::RenderContext& c
     int32_t kx[4], ky[4];
     const int n = SplitWrapped(from, copy.width, copy.height, pieces, kx, ky);
     const int32_t bpp = copy.BytesPerPixel();
-    const size_t rowBytes = static_cast<size_t>(copy.width) * bpp;
+    const int32_t s = copy.scale;
+    const size_t rowBytes = static_cast<size_t>(copy.width / s) * bpp;
     if (copy.opaque)
     {
         QuadBlit::DropPendingClear();  // the copy holds it, under the map
@@ -2357,6 +2385,26 @@ bool TilemapRenderPass::CopyPart(ViewCopy& copy, DekiRendering::RenderContext& c
         const Deki::Rect& piece = pieces[i];
         const int32_t x = piece.left - kx[i] * copy.width;
         const int32_t y = piece.top - ky[i] * copy.height;
+        if (s > 1)
+        {
+            // The map pixels the piece reaches, scaled up into it: the first
+            // and last may be partly outside it, which the clip leaves out.
+            const Deki::Rect grid = OnGrid(Deki::Rect{ x, y, x + piece.Width(), y + piece.Height() }, s);
+            QuadBlit::Source source = QuadBlit::MakeSource(
+                copy.pixels.Data() + static_cast<size_t>(grid.top / s) * rowBytes +
+                    static_cast<size_t>(grid.left / s) * bpp,
+                grid.Width() / s, grid.Height() / s,
+                copy.opaque ? QuadBlit::PixelLayout::RGB565() : QuadBlit::PixelLayout::RGB565A8());
+            source.stride = static_cast<int32_t>(rowBytes);
+            const int32_t dx = piece.left - toCopyX - (x - grid.left);
+            const int32_t dy = piece.top - toCopyY - (y - grid.top);
+            QuadBlit::PushClipRect(piece.left - toCopyX, piece.top - toCopyY, piece.right - toCopyX,
+                                   piece.bottom - toCopyY);
+            QuadBlit::BlitScaled(source, ctx.buffer, ctx.width, ctx.height, ctx.format, dx, dy, grid.Width(),
+                                 grid.Height(), 255, 255, 255, 255);
+            QuadBlit::PopClipRect();
+            continue;
+        }
         if (copy.format == Deki::ColorFormat::ARGB8888)
         {
             // In the frame's format and opaque: its rows as they are.
@@ -2393,11 +2441,10 @@ bool TilemapRenderPass::DrawFromCopy(Deki::Object* obj, DekiRendering::RenderCon
     // Only where the copy's pixels are the ones drawing would give.
     auto* tc = obj ? obj->GetComponent<TilemapComponent>() : nullptr;
     Tilemap* tm = tc ? tc->tilemap.Get() : nullptr;
-    // Frames drawn whole, or redrawn in parts: a strip of a frame draws as
-    // before.
-    const bool strip = (ctx.viewWidth > 0 && ctx.viewWidth != ctx.width) ||
-                       (ctx.viewHeight > 0 && ctx.viewHeight != ctx.height) || ctx.viewLeft != 0 || ctx.viewTop != 0;
-    if (!tm || !tm->Streamer() || !ctx.buffer || !ctx.camera || !ctx.cam.valid || blendMode != 0 || strip ||
+    // Frames drawn whole, in strips, or redrawn in parts: the copy holds the
+    // whole view (its camera is the frame's, below), and each strip copies
+    // its own rows of it.
+    if (!tm || !tm->Streamer() || !ctx.buffer || !ctx.camera || !ctx.cam.valid || blendMode != 0 ||
         (ctx.format != Deki::ColorFormat::RGB565 && ctx.format != Deki::ColorFormat::ARGB8888) ||
         ctx.buffer == QuadBlit::SinkTarget())
     {
@@ -2674,7 +2721,19 @@ bool TilemapRenderPass::DrawFromCopy(Deki::Object* obj, DekiRendering::RenderCon
             copy->valid = Deki::Rect{};
             copy->band = Deki::Rect{};
             offsetX = offsetY = 0;
-            const size_t bytes = static_cast<size_t>(width) * static_cast<size_t>(height) * copy->BytesPerPixel();
+            // A map pixel each only for a frame drawn in strips: a strip is
+            // in fast memory, and scaling up into it reads a quarter of the
+            // copy (or less). A whole frame is often in slow memory, where a
+            // copy as it is goes fastest (the platform's DMA, a row at once).
+            const bool inStrips = (ctx.viewWidth > 0 && ctx.viewWidth != ctx.width) ||
+                                  (ctx.viewHeight > 0 && ctx.viewHeight != ctx.height) ||
+                                  QuadBlit::IsRecording(ctx.buffer);
+            copy->scale = inStrips && copy->format != Deki::ColorFormat::ARGB8888 &&
+                                  CanHoldMapPixels(view, mapScale, width, height)
+                              ? mapScale
+                              : 1;
+            const size_t bytes = static_cast<size_t>(width / copy->scale) * static_cast<size_t>(height / copy->scale) *
+                                 copy->BytesPerPixel();
             if (copy->pixels.Count() != bytes)
             {
                 copy->pixels = Deki::Buffer<uint8_t>();
@@ -2703,9 +2762,10 @@ bool TilemapRenderPass::DrawFromCopy(Deki::Object* obj, DekiRendering::RenderCon
             // Drawn afresh: the view now, its margin as it moves.
             copy->band = Deki::Rect{};
             valid = Deki::Rect{};
-            if (DrawIntoCopy(*copy, obj, ctx, need, layerMask, shiftX, shiftY, layerTint, layerOpacity))
+            const Deki::Rect drawn = OnGrid(need, copy->scale);
+            if (DrawIntoCopy(*copy, obj, ctx, drawn, layerMask, shiftX, shiftY, layerTint, layerOpacity))
             {
-                valid = need;
+                valid = drawn;
             }
         }
         else
@@ -2735,8 +2795,9 @@ bool TilemapRenderPass::DrawFromCopy(Deki::Object* obj, DekiRendering::RenderCon
                                          : side == 1 ? valid.right - need.right
                                          : side == 2 ? need.top - valid.top
                                                      : valid.bottom - need.bottom;
-                    const int32_t grow =
+                    int32_t grow =
                         std::min<int32_t>(margin - gaps[side], size - span + std::max<int32_t>(0, room));
+                    grow -= grow % copy->scale;  // whole map pixels, so `valid` stays on their grid
                     const int32_t trim = std::max<int32_t>(0, span + grow - size);
                     if (grow > 0)
                     {
@@ -2804,9 +2865,10 @@ bool TilemapRenderPass::DrawFromCopy(Deki::Object* obj, DekiRendering::RenderCon
     {
         // Once: the log then says the map is not redrawn every frame.
         m_SaidCopying = true;
-        DEKI_LOG_INFO("Tilemap: drawn from a view copy, %dx%d pixels of %d bytes each, the map at %dx",
-                      static_cast<int>(copy->width), static_cast<int>(copy->height),
-                      static_cast<int>(copy->BytesPerPixel()), static_cast<int>(mapScale));
+        DEKI_LOG_INFO("Tilemap: drawn from a view copy, %dx%d pixels of %d bytes each, the map at %dx%s",
+                      static_cast<int>(copy->width / copy->scale), static_cast<int>(copy->height / copy->scale),
+                      static_cast<int>(copy->BytesPerPixel()), static_cast<int>(mapScale),
+                      copy->scale > 1 ? ", a map pixel each, scaled up as it is copied" : "");
     }
     if (group)
     {
@@ -2825,14 +2887,16 @@ bool TilemapRenderPass::DrawIntoCopy(ViewCopy& copy, Deki::Object* obj, const De
     const uint32_t missed = m_MissedChunks;
     const uint32_t animated = s_AnimatedDraws;
     const int32_t bpp = copy.BytesPerPixel();
-    const size_t rowBytes = static_cast<size_t>(copy.width) * bpp;
+    const int32_t s = copy.scale;
+    const size_t rowBytes = static_cast<size_t>(copy.width / s) * bpp;
 
     // The frame's clips are set aside: the copy has its own.
     QuadBlit::SwapClipState(m_ClipSwap);
     for (int i = 0; i < n; ++i)
     {
-        const Deki::Rect at{ pieces[i].left - kx[i] * copy.width, pieces[i].top - ky[i] * copy.height,
-                             pieces[i].right - kx[i] * copy.width, pieces[i].bottom - ky[i] * copy.height };
+        // In the copy's own pixels (on its grid, as `valid` and `band` are).
+        const Deki::Rect at{ (pieces[i].left - kx[i] * copy.width) / s, (pieces[i].top - ky[i] * copy.height) / s,
+                             (pieces[i].right - kx[i] * copy.width) / s, (pieces[i].bottom - ky[i] * copy.height) / s };
         // Cleared as the frame is: to its clear colour, or to see-through.
         for (int32_t y = at.top; y < at.bottom; ++y)
         {
@@ -2851,12 +2915,12 @@ bool TilemapRenderPass::DrawIntoCopy(ViewCopy& copy, Deki::Object* obj, const De
         }
         DekiRendering::RenderContext into = ctx;
         into.buffer = copy.pixels.Data();
-        into.width = copy.width;
-        into.height = copy.height;
+        into.width = copy.width / s;
+        into.height = copy.height / s;
         into.format = copy.format;
         into.viewLeft = into.viewTop = 0;
-        into.viewWidth = copy.width;
-        into.viewHeight = copy.height;
+        into.viewWidth = into.width;
+        into.viewHeight = into.height;
         into.redraw = Deki::Rect{};
         into.clear = nullptr;
         into.contentFrame = 0;
@@ -2864,9 +2928,18 @@ bool TilemapRenderPass::DrawIntoCopy(ViewCopy& copy, Deki::Object* obj, const De
         into.cam = copy.anchor;
         into.cam.halfW -= static_cast<float>(kx[i] * copy.width);
         into.cam.halfH -= static_cast<float>(ky[i] * copy.height);
+        if (s > 1)
+        {
+            // A map pixel to a pixel: the camera made smaller by the scale,
+            // its centre still whole (CanHoldMapPixels), on the copy's grid.
+            into.cam.ppm /= static_cast<float>(s);
+            into.cam.halfW /= static_cast<float>(s);
+            into.cam.halfH /= static_cast<float>(s);
+            into.cam.snapStep = 1;
+        }
         m_CopyCentre = true;
-        m_CopyCentreX = into.cam.camX + (static_cast<float>(copy.width) * 0.5f - into.cam.halfW) / into.cam.ppm;
-        m_CopyCentreY = into.cam.camY + (into.cam.halfH - static_cast<float>(copy.height) * 0.5f) / into.cam.ppm;
+        m_CopyCentreX = into.cam.camX + (static_cast<float>(into.width) * 0.5f - into.cam.halfW) / into.cam.ppm;
+        m_CopyCentreY = into.cam.camY + (into.cam.halfH - static_cast<float>(into.height) * 0.5f) / into.cam.ppm;
         QuadBlit::PushClipRect(at.left, at.top, at.right, at.bottom);
         DrawLayers(obj, into, layerMask, shiftX, shiftY, layerTint, layerOpacity, 0);
         QuadBlit::PopClipRect();

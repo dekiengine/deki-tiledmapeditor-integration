@@ -8,6 +8,16 @@ breaking change bumps the minor across the editor, the engine and every
 package together, so a package with no changes of its own is still released
 alongside one that has them.
 
+## Unreleased
+
+### Changed
+- A map is drawn from its view copy in strips too: the copy holds the whole
+  view, and each strip copies its own rows of it. In strips, a map drawn at a
+  whole-number scale (2x...) whose pixels fall on that grid keeps one pixel
+  per map pixel and is scaled up as each strip copies it, reading a quarter
+  of the memory (on an ESP32-P4, the farm's map in strips went from 178 ms a
+  frame, drawn tile by tile, to 5). Whole frames keep the copy as it is.
+
 ## 0.40.1
 
 ### Fixed
