@@ -8,9 +8,11 @@ breaking change bumps the minor across the editor, the engine and every
 package together, so a package with no changes of its own is still released
 alongside one that has them.
 
-## Unreleased
+## 0.50.0
 
 ### Changed
+- `minEngine` 0.50.0: uses what is new in engine 0.50.0, so an older editor keeps
+  this package's previous version.
 - A map is drawn from its view copy in strips too: the copy holds the whole
   view, and each strip copies its own rows of it. In strips, a map drawn at a
   whole-number scale (2x...) whose pixels fall on that grid keeps one pixel
