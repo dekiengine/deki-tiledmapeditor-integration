@@ -11,6 +11,9 @@ alongside one that has them.
 ## Unreleased
 
 ### Changed
+- Tile layers snap to whole pixels when the camera's *Pixel Snap* is on
+  (deki-rendering moved Pixel Snap from each object to the camera); a map's
+  layers no longer copy a `pixelSnap` of their own.
 - Code moved off C idioms, with no change in behaviour: `()` in place of
   `(void)` in parameter lists, `std::unique_ptr` in place of `delete` on each
   error path, `std::size` in place of `sizeof` division.

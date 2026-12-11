@@ -1384,7 +1384,6 @@ void TilemapRenderPass::DrawLayers(Deki::Object* obj, DekiRendering::RenderConte
     {
         return;
     }
-    const bool pixelSnap = tc->pixelSnap;
 
     // Everything below maps through the frame's camera snapshot: the same math
     // as DekiRendering::CameraComponent::WorldToScreen, without a virtual call
@@ -1497,7 +1496,7 @@ void TilemapRenderPass::DrawLayers(Deki::Object* obj, DekiRendering::RenderConte
         }
     };
 
-    const bool roundToPixel = pixelSnap || cam.snapStep > 0;
+    const bool roundToPixel = cam.Snaps();
     // Animated tiles all keep the same clock, as in Tiled.
     const uint32_t nowMs = Deki::Time::GetTime();
     const int isoHalfTile = static_cast<int>(std::floor(static_cast<float>(tw) * scale)) / 2;
@@ -2623,15 +2622,14 @@ bool TilemapRenderPass::DrawFromCopy(Deki::Object* obj, DekiRendering::RenderCon
     f.Add(static_cast<uint32_t>(tc->visibleLayerMask));
     f.Add(tm->HiddenLayerMask());
     f.Add(tc->pixelsPerMeter);
-    f.Add(static_cast<uint32_t>(tc->loopX) | (static_cast<uint32_t>(tc->loopY) << 1) |
-          (static_cast<uint32_t>(tc->pixelSnap) << 2));
+    f.Add(static_cast<uint32_t>(tc->loopX) | (static_cast<uint32_t>(tc->loopY) << 1));
     f.Add(static_cast<uint32_t>(tc->wrapPeriodX));
     f.Add(static_cast<uint32_t>(tc->wrapPeriodY));
     f.Add(ready);
     f.Add(static_cast<uint32_t>(epoch));
     f.Add(static_cast<uint32_t>(epoch >> 32));
     f.Add(view.ppm);
-    f.Add(static_cast<uint32_t>(view.snapStep));
+    f.Add(static_cast<uint32_t>(view.snapStep) | (static_cast<uint32_t>(view.noSnap) << 16));
     f.Add(static_cast<uint32_t>(ctx.format));
     f.Add(static_cast<uint32_t>(viewW));
     f.Add(static_cast<uint32_t>(viewH));

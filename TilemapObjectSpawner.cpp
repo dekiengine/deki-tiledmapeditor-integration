@@ -389,7 +389,6 @@ void TilemapObjectSpawner::StackLayersAboveObjects(Tilemap& tm, Deki::Object* ow
         layers->wrapPeriodX = main->wrapPeriodX;
         layers->loopY = main->loopY;
         layers->wrapPeriodY = main->wrapPeriodY;
-        layers->pixelSnap = main->pixelSnap;
         layers->firstLayer = static_cast<uint16_t>(from);
         layers->endLayer = static_cast<uint16_t>(to);
         layers->sortingOrder = sortBase + kLayerBand * static_cast<int32_t>(k) + kLayerBand / 2;
