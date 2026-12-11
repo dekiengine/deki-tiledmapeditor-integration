@@ -1,6 +1,7 @@
 #include "Tileset.h"
 
 #include <cstring>
+#include <memory>
 
 #include <deki/LogSystem.h>
 #include <deki/assets/AssetManager.h>
@@ -81,14 +82,11 @@ Tileset* Tileset::Load(const char* dtilesetPath)
         return damaged("a table runs past the end of the file");
     }
 
-    auto* ts = new Tileset();
+    // The constructor is private, so make_unique cannot reach it.
+    std::unique_ptr<Tileset> ts(new Tileset());
     ts->m_MHeader = hdr;
     ts->m_MAtlas.guid = std::string(hdr.atlasGuid, strnlen(hdr.atlasGuid, 36));
-    auto fail = [&](const char* what) -> Tileset*
-    {
-        delete ts;
-        return damaged(what);
-    };
+    auto fail = [&](const char* what) -> Tileset* { return damaged(what); };
 
     if (hdr.animCount > 0)
     {
@@ -131,7 +129,7 @@ Tileset* Tileset::Load(const char* dtilesetPath)
     }
 
     fs->CloseFile(f);
-    return ts;
+    return ts.release();
 }
 
 Deki2D::Sprite* Tileset::Atlas() const

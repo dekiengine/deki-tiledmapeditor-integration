@@ -36,7 +36,7 @@ using namespace DekiTiledMap;
 extern "C"
 {
 #ifndef DEKI_PLUGIN_EXPORTS
-    DEKI_TILEDMAP_API int DekiTilemapEnsureRegistered(void)
+    DEKI_TILEDMAP_API int DekiTilemapEnsureRegistered()
     {
         if (s_Registered)
         {
@@ -58,12 +58,12 @@ extern "C"
 extern "C"
 {
 #ifndef DEKI_PLUGIN_EXPORTS
-    DEKI_PLUGIN_API const char* DekiPluginGetName(void)
+    DEKI_PLUGIN_API const char* DekiPluginGetName()
     {
         return "Deki Tiled Map Package";
     }
 
-    DEKI_PLUGIN_API const char* DekiPluginGetVersion(void)
+    DEKI_PLUGIN_API const char* DekiPluginGetVersion()
     {
 #ifdef DEKI_PACKAGE_VERSION
         return DEKI_PACKAGE_VERSION;
@@ -72,18 +72,18 @@ extern "C"
 #endif
     }
 
-    DEKI_PLUGIN_API int DekiPluginInit(void)
+    DEKI_PLUGIN_API int DekiPluginInit()
     {
         DekiTilemapInitSystem();
         return 0;
     }
 
-    DEKI_PLUGIN_API void DekiPluginShutdown(void)
+    DEKI_PLUGIN_API void DekiPluginShutdown()
     {
         s_Registered = false;
     }
 
-    DEKI_PLUGIN_API int DekiPluginGetComponentCount(void)
+    DEKI_PLUGIN_API int DekiPluginGetComponentCount()
     {
         return ::DekiTilemapGetAutoComponentCount();
     }
@@ -93,7 +93,7 @@ extern "C"
         return ::DekiTilemapGetAutoComponentMeta(index);
     }
 
-    DEKI_PLUGIN_API void DekiPluginRegisterComponents(void)
+    DEKI_PLUGIN_API void DekiPluginRegisterComponents()
     {
         DekiTilemapEnsureRegistered();
     }
@@ -101,7 +101,7 @@ extern "C"
 
     // This package's own exports, named so linked DLLs do not clash.
 
-    DEKI_TILEDMAP_API const char* DekiTilemapGetName(void)
+    DEKI_TILEDMAP_API const char* DekiTilemapGetName()
     {
         return "Tiled Map";
     }

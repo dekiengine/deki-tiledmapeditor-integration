@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 
 #include <deki/LogSystem.h>
 #include <deki/assets/AssetManager.h>
@@ -98,7 +99,8 @@ Tilemap* Tilemap::Load(const char* dtilemapPath)
         return nullptr;
     }
 
-    auto* tm = new Tilemap();
+    // The constructor is private, so make_unique cannot reach it.
+    std::unique_ptr<Tilemap> tm(new Tilemap());
     tm->m_MHeader = hdr;
     tm->m_AbsolutePath = dtilemapPath;
     if (tm->IsStaggered())
@@ -124,7 +126,6 @@ Tilemap* Tilemap::Load(const char* dtilemapPath)
         if (g.columnWidth <= 0 || g.rowHeight <= 0)
         {
             fs->CloseFile(f);
-            delete tm;
             DEKI_LOG_ERROR("Tilemap::Load: '%s' has a Hex Side Length as long as its tiles", dtilemapPath);
             return nullptr;
         }
@@ -132,7 +133,6 @@ Tilemap* Tilemap::Load(const char* dtilemapPath)
     auto fail = [&](const char* what) -> Tilemap*
     {
         fs->CloseFile(f);
-        delete tm;
         DEKI_LOG_ERROR("Tilemap::Load: '%s' is damaged (%s)", dtilemapPath, what);
         return nullptr;
     };
@@ -318,7 +318,7 @@ Tilemap* Tilemap::Load(const char* dtilemapPath)
     // every frame, so they are worked out once here.
     tm->m_HasOrigin = tm->ComputeOrigin(tm->m_OriginX, tm->m_OriginY);
     tm->m_HasBounds = tm->ComputeAuthoredBounds(tm->m_BoundsMinX, tm->m_BoundsMinY, tm->m_BoundsW, tm->m_BoundsH);
-    return tm;
+    return tm.release();
 }
 
 const TilesetRef* Tilemap::ResolveTileset(uint32_t gid, uint32_t& outLocalId) const

@@ -11,6 +11,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 
 #include <nlohmann/json.hpp>
@@ -206,7 +207,7 @@ uint8_t BlendModeFromName(const std::string& mode, const std::string& layerName)
     static const char* const kNames[] = { "normal",     "add",        "multiply",   "screen",     "overlay",
                                           "darken",     "lighten",    "color-dodge", "color-burn", "hard-light",
                                           "soft-light", "difference", "exclusion" };
-    for (size_t i = 0; i < sizeof(kNames) / sizeof(kNames[0]); ++i)
+    for (size_t i = 0; i < std::size(kNames); ++i)
     {
         if (mode == kNames[i])
         {
